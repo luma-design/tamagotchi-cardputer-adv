@@ -1,3 +1,19 @@
+# Ignore VSCode workspace and history
+.vscode/
+**/.history/
+
+# Build/cache
+.cache/
+firmware/Tamagotchi32/.cache/
+
+# PlatformIO build artifacts
+.pio/
+/.pioenvs/
+
+# OS files
+Thumbs.db
+ehthumbs.db
+.DS_Store
 .pio
 .vscode/.browse.c_cpp.db*
 .vscode/c_cpp_properties.json

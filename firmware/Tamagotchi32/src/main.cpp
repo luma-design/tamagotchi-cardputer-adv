@@ -19,8 +19,12 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+#ifdef M5CARDPUTER
+#include "M5Cardputer.h"
+#else
 #include <U8g2lib.h>
 #include <Wire.h>
+#endif
 
 #include "tamalib.h"
 #include "hw.h"
@@ -29,11 +33,12 @@
 #include "savestate.h"
 #endif
 
-#if defined(ESP32)
+#if defined(ESP32) && !defined(M5CARDPUTER)
 #include "Tone32.h"
 #endif
 
 /***** Set display orientation, U8G2_MIRROR_VERTICAL is not supported *****/
+#ifndef M5CARDPUTER
 #define U8G2_LAYOUT_NORMAL
 // #define U8G2_LAYOUT_ROTATE_180
 // #define U8G2_LAYOUT_MIRROR
@@ -50,16 +55,25 @@ U8G2_SSD1306_128X64_NONAME_2_HW_I2C display(U8G2_R2);
 #ifdef U8G2_LAYOUT_MIRROR
 U8G2_SSD1306_128X64_NONAME_2_HW_I2C display(U8G2_MIRROR);
 #endif
+#endif // M5CARDPUTER
 
-#if defined(ESP32)
+#ifdef M5CARDPUTER
+// M5Cardputer uses keyboard instead of buttons
+// Define keys for button mapping (bottom row arrow keys)
+#define KEY_BTN_L ','  // Left button mapped to ',' key (left arrow)
+#define KEY_BTN_M '.'  // Middle button mapped to '.' key (down arrow)
+#define KEY_BTN_R '/'  // Right button mapped to '/' key (right arrow)
+// PIN_BUZZER defined in platformio.ini
+#define BUZZER_CHANNEL 0
+#define TONE_CHANNEL 15
+#elif defined(ESP32)
 #define PIN_BTN_L 18
 #define PIN_BTN_M 19
 #define PIN_BTN_R 23
 #define PIN_BUZZER 15
 #define BUZZER_CHANNEL 0
 #define TONE_CHANNEL 15
-
-#if defined(ESP8266)
+#elif defined(ESP8266)
 #define PIN_BTN_L 12
 #define PIN_BTN_M 13
 #define PIN_BTN_R 15
@@ -71,7 +85,7 @@ U8G2_SSD1306_128X64_NONAME_2_HW_I2C display(U8G2_MIRROR);
 #define PIN_BUZZER 9
 #endif
 
-#if defined(ESP32)
+#if defined(ESP32) || defined(M5CARDPUTER)
 void esp32_noTone(uint8_t pin, uint8_t channel)
 {
   ledcDetachPin(pin);
@@ -90,6 +104,8 @@ void esp32_tone(uint8_t pin, unsigned int frequency, unsigned long duration, uin
 #endif
 
 void displayTama();
+void enter_deepsleep(int _ms);
+static timestamp_t hal_get_timestamp(void);
 
 /**** TamaLib Specific Variables ****/
 static uint16_t current_freq = 0;
@@ -129,6 +145,13 @@ static timestamp_t hal_get_timestamp(void)
 
 static void hal_update_screen(void)
 {
+#ifdef M5CARDPUTER
+  static unsigned long lastPrint = 0;
+  if (millis() - lastPrint > 5000) {
+    Serial.println("Display update");
+    lastPrint = millis();
+  }
+#endif
   displayTama();
 }
 
@@ -223,6 +246,38 @@ static int hal_handler(void)
   }
 #endif
 
+#ifdef M5CARDPUTER
+  // M5Cardputer keyboard handling - direct pass-through
+  M5Cardputer.update();
+
+  // Check key states directly
+  bool leftPressed = M5Cardputer.Keyboard.isKeyPressed(KEY_BTN_L);
+  bool middlePressed = M5Cardputer.Keyboard.isKeyPressed(KEY_BTN_M);
+  bool rightPressed = M5Cardputer.Keyboard.isKeyPressed(KEY_BTN_R);
+
+  // Debug output
+  static bool lastLeft = false;
+  static bool lastMiddle = false;
+  static bool lastRight = false;
+
+  if (leftPressed != lastLeft) {
+    Serial.printf("LEFT: %s\n", leftPressed ? "PRESSED" : "RELEASED");
+    lastLeft = leftPressed;
+  }
+  if (middlePressed != lastMiddle) {
+    Serial.printf("MIDDLE: %s\n", middlePressed ? "PRESSED" : "RELEASED");
+    lastMiddle = middlePressed;
+  }
+  if (rightPressed != lastRight) {
+    Serial.printf("RIGHT: %s\n", rightPressed ? "PRESSED" : "RELEASED");
+    lastRight = rightPressed;
+  }
+
+  // Set button states directly
+  hw_set_button(BTN_LEFT, leftPressed ? BTN_STATE_PRESSED : BTN_STATE_RELEASED);
+  hw_set_button(BTN_MIDDLE, middlePressed ? BTN_STATE_PRESSED : BTN_STATE_RELEASED);
+  hw_set_button(BTN_RIGHT, rightPressed ? BTN_STATE_PRESSED : BTN_STATE_RELEASED);
+#else
   if (digitalRead(PIN_BTN_L) == BUTTON_VOLTAGE_LEVEL_PRESSED)
   {
     hw_set_button(BTN_LEFT, BTN_STATE_PRESSED);
@@ -249,6 +304,7 @@ static int hal_handler(void)
   {
     hw_set_button(BTN_RIGHT, BTN_STATE_RELEASED);
   }
+#endif
   return 0;
 }
 
@@ -265,6 +321,80 @@ static hal_t hal = {
     .handler = &hal_handler,
 };
 
+#ifdef M5CARDPUTER
+// M5GFX-based rendering functions
+void drawTriangle_M5(uint8_t x, uint8_t y)
+{
+  M5Cardputer.Display.drawLine(x + 1, y + 1, x + 5, y + 1, TFT_WHITE);
+  M5Cardputer.Display.drawLine(x + 2, y + 2, x + 4, y + 2, TFT_WHITE);
+  M5Cardputer.Display.drawLine(x + 3, y + 3, x + 3, y + 3, TFT_WHITE);
+}
+
+void drawTamaRow_M5(uint8_t tamaLCD_y, uint8_t ActualLCD_y, uint8_t thick, uint8_t scale)
+{
+  uint8_t i;
+  for (i = 0; i < LCD_WIDTH; i++)
+  {
+    uint8_t mask = 0b10000000;
+    mask = mask >> (i % 8);
+    if ((matrix_buffer[tamaLCD_y][i / 8] & mask) != 0)
+    {
+      M5Cardputer.Display.fillRect(i * scale + 32, ActualLCD_y, scale - 1, thick, TFT_WHITE);
+    }
+  }
+}
+
+void drawTamaSelection_M5(uint8_t y, uint8_t scale)
+{
+  uint8_t i;
+  for (i = 0; i < 7; i++)
+  {
+    if (icon_buffer[i])
+      drawTriangle_M5(i * 16 * scale / 3 + 5 + 32, y);
+    // Draw icon bitmaps scaled
+    for (uint8_t by = 0; by < 9; by++) {
+      for (uint8_t bx = 0; bx < 16; bx++) {
+        if (bitmaps[i * 18 + by * 2 + bx / 8] & (0x80 >> (bx % 8))) {
+          M5Cardputer.Display.fillRect(i * 16 * scale / 3 + bx * scale / 3 + 4 + 32,
+                                       y + 6 + by * scale / 3,
+                                       scale / 3, scale / 3, TFT_WHITE);
+        }
+      }
+    }
+  }
+  if (icon_buffer[7])
+  {
+    drawTriangle_M5(7 * 16 * scale / 3 + 5 + 32, y);
+    for (uint8_t by = 0; by < 9; by++) {
+      for (uint8_t bx = 0; bx < 16; bx++) {
+        if (bitmaps[7 * 18 + by * 2 + bx / 8] & (0x80 >> (bx % 8))) {
+          M5Cardputer.Display.fillRect(7 * 16 * scale / 3 + bx * scale / 3 + 4 + 32,
+                                       y + 6 + by * scale / 3,
+                                       scale / 3, scale / 3, TFT_WHITE);
+        }
+      }
+    }
+  }
+}
+
+void displayTama_M5()
+{
+  uint8_t j;
+  uint8_t scale = 3; // 3x scaling for 96x48 display area (fits in 240x135)
+
+  M5Cardputer.Display.fillScreen(TFT_BLACK);
+
+  // Draw the matrix buffer
+  for (j = 0; j < LCD_HEIGHT; j++)
+  {
+    drawTamaRow_M5(j, j * scale, scale - 1, scale);
+  }
+
+  // Draw the icon selection bar
+  drawTamaSelection_M5(LCD_HEIGHT * scale + 10, scale);
+}
+#else
+// Original U8g2-based rendering functions
 void drawTriangle(uint8_t x, uint8_t y)
 {
   // display.drawLine(x,y,x+6,y);
@@ -272,7 +402,9 @@ void drawTriangle(uint8_t x, uint8_t y)
   display.drawLine(x + 2, y + 2, x + 4, y + 2);
   display.drawLine(x + 3, y + 3, x + 3, y + 3);
 }
+#endif
 
+#ifndef M5CARDPUTER
 void drawTamaRow(uint8_t tamaLCD_y, uint8_t ActualLCD_y, uint8_t thick)
 {
   uint8_t i;
@@ -302,9 +434,13 @@ void drawTamaSelection(uint8_t y)
     display.drawXBMP(7 * 16 + 4, y + 6, 16, 9, bitmaps + 7 * 18);
   }
 }
+#endif
 
 void displayTama()
 {
+#ifdef M5CARDPUTER
+  displayTama_M5();
+#else
   uint8_t j;
   display.firstPage();
 #ifdef U8G2_LAYOUT_ROTATE_180
@@ -360,6 +496,7 @@ void displayTama()
   drawTamaSelection(49);
   display.nextPage();
 #endif
+#endif // M5CARDPUTER
 }
 
 #ifdef ENABLE_DUMP_STATE_TO_SERIAL_WHEN_START
@@ -414,6 +551,19 @@ uint8_t reverseBits(uint8_t num)
 
 void setup()
 {
+#ifdef M5CARDPUTER
+  auto cfg = M5.config();
+  M5Cardputer.begin(cfg, true);
+  M5Cardputer.Display.setRotation(1); // Landscape mode
+  M5Cardputer.Display.setTextSize(1);
+  M5Cardputer.Display.fillScreen(TFT_BLACK);
+
+  // Initialize buzzer pin
+  ledcSetup(BUZZER_CHANNEL, 1000, 8);
+  ledcAttachPin(PIN_BUZZER, BUZZER_CHANNEL);
+
+  Serial.begin(SERIAL_BAUD);
+#else
   Serial.begin(SERIAL_BAUD);
 
   pinMode(PIN_BTN_L, INPUT);
@@ -425,6 +575,7 @@ void setup()
 #endif
 
   display.begin();
+#endif
 
   tamalib_register_hal(&hal);
   tamalib_set_framerate(TAMA_DISPLAY_FRAMERATE);
@@ -460,18 +611,22 @@ void upload_state()
 
 void enter_deepsleep(int _ms)
 {
-#ifndef
+#ifndef ENABLE_DEEPSLEEP
   return;
 #endif
   // save CURRENT STATE
   saveStateToEEPROM(&cpuState);
 
-
   //DISABLE DISPLAY
+#ifdef M5CARDPUTER
+  M5Cardputer.Display.fillScreen(TFT_BLACK);
+  M5Cardputer.Display.sleep();
+#else
   display.clear();
+#endif
 
   // ENTER DEEPSLEEP
-#if defined(ESP32)
+#if defined(ESP32) || defined(M5CARDPUTER)
   esp_sleep_enable_timer_wakeup(_ms * 1000);
   esp_deep_sleep_start();
 #elif defined(ESP8266)
@@ -482,6 +637,11 @@ void enter_deepsleep(int _ms)
 
 void loop()
 {
+#ifdef M5CARDPUTER
+  // Update M5Cardputer including keyboard for long-press detection
+  M5Cardputer.update();
+#endif
+
   tamalib_mainloop_step_by_step();
 #ifdef ENABLE_AUTO_SAVE_STATUS
   if ((millis() - lastSaveTimestamp) > (AUTO_SAVE_MINUTES * 60 * 1000))
@@ -490,6 +650,36 @@ void loop()
     saveStateToEEPROM(&cpuState);
   }
 
+#ifdef M5CARDPUTER
+  // M5Cardputer keyboard long-press handling (update() called at loop start)
+  if (M5Cardputer.Keyboard.isKeyPressed(KEY_BTN_M))
+  {
+    if (millis() - right_long_press_started > AUTO_SAVE_MINUTES * 1000)
+    {
+      eraseStateFromEEPROM();
+      ESP.restart();
+    }
+  }
+  else if (M5Cardputer.Keyboard.isKeyPressed(KEY_BTN_R))
+  {
+    if (millis() - right_long_press_started > AUTO_SAVE_MINUTES * 1000)
+    {
+      upload_state();
+    }
+  }
+  else if (M5Cardputer.Keyboard.isKeyPressed(KEY_BTN_L))
+  {
+    if (millis() - right_long_press_started > AUTO_SAVE_MINUTES * 1000)
+    {
+      enter_deepsleep(DEEPSLEEP_INTERVAL * 1000);
+    }
+  }
+  else
+  {
+    right_long_press_started = millis();
+  }
+#else
+  // GPIO button long-press handling
   if (digitalRead(PIN_BTN_M) == BUTTON_VOLTAGE_LEVEL_PRESSED)
   {
     if (millis() - right_long_press_started > AUTO_SAVE_MINUTES * 1000)
@@ -509,15 +699,17 @@ void loop()
 #endif
     }
   }
-  else if (digitalRead(PIN_BT_L) == BUTTON_VOLTAGE_LEVEL_PRESSED)
+  else if (digitalRead(PIN_BTN_L) == BUTTON_VOLTAGE_LEVEL_PRESSED)
   {
     if (millis() - right_long_press_started > AUTO_SAVE_MINUTES * 1000)
     {
       enter_deepsleep(DEEPSLEEP_INTERVAL * 1000);
     }
-    else
-    {
-      right_long_press_started = millis();
-    }
-#endif
   }
+  else
+  {
+    right_long_press_started = millis();
+  }
+#endif // M5CARDPUTER
+#endif // ENABLE_AUTO_SAVE_STATUS
+}

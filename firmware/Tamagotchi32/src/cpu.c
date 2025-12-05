@@ -28,7 +28,9 @@
 #include "rom_12bit.h"
 
 
+#ifndef CPU_SPEED_RATIO
 #define CPU_SPEED_RATIO      0
+#endif
 #define TICK_FREQUENCY        32768 // Hz
 
 #define TIMER_1HZ_PERIOD      32768 // in ticks
@@ -1666,7 +1668,7 @@ static const op_t0 ops0[] PROGMEM = {
   {0xF38, MASK_10B      , 7 }, // SCPX
   {0xF3C, MASK_10B      , 7 }, // SCPY
   {0xD0F, 0xFCF         , 7 }, // NOT
-  {NULL, 0, 0, 0, NULL},
+  {0, 0, 0}, // Sentinel
 };
 
 /* The E0C6S46 supported instructions */
@@ -1796,19 +1798,22 @@ u12_t getMaskArg0(u12_t shiftArg, u12_t mask) {
 }
 
 static timestamp_t wait_for_cycles(timestamp_t since, u8_t cycles) {
-  timestamp_t deadline;
-
+#ifdef TICK_SCALE_DIVIDER
+  /* Scale down tick accumulation for platforms that run too fast */
+  tick_counter += cycles / TICK_SCALE_DIVIDER;
+#else
   tick_counter += cycles;
+#endif
 
-  if (CPU_SPEED_RATIO == 0) {
-    /* Emulation will be as fast as possible */
-    return g_hal->get_timestamp();
-  }
-
+#if CPU_SPEED_RATIO == 0
+  /* Emulation will be as fast as possible */
+  return g_hal->get_timestamp();
+#else
+  timestamp_t deadline;
   deadline = since + (cycles * ts_freq)/(TICK_FREQUENCY * CPU_SPEED_RATIO);
   g_hal->sleep_until(deadline);
-
   return deadline;
+#endif
 }
 
 static void process_interrupts(void)

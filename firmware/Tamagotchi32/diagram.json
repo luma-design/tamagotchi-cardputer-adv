@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "author": "Tamagotchi ESP32",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ssd1306",
+      "id": "oled",
+      "top": -96,
+      "left": 115.2,
+      "attrs": {
+        "width": "128",
+        "height": "64"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_left",
+      "top": 115,
+      "left": -115,
+      "attrs": {
+        "color": "blue",
+        "label": "LEFT"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_middle",
+      "top": 115,
+      "left": -25,
+      "attrs": {
+        "color": "green",
+        "label": "MIDDLE"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_right",
+      "top": 115,
+      "left": 65,
+      "attrs": {
+        "color": "red",
+        "label": "RIGHT"
+      }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 230,
+      "left": 70,
+      "attrs": {
+        "volume": "0.5"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX0",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX0",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "oled:GND",
+      "esp:GND.2",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "oled:VCC",
+      "esp:3V3",
+      "red",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "oled:SCL",
+      "esp:D22",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "oled:SDA",
+      "esp:D21",
+      "blue",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "btn_left:1.l",
+      "esp:D18",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "btn_left:2.r",
+      "esp:GND.1",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "btn_middle:1.l",
+      "esp:D19",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "btn_middle:2.r",
+      "esp:GND.1",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "btn_right:1.l",
+      "esp:D23",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "btn_right:2.r",
+      "esp:GND.1",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "buzzer:1",
+      "esp:D15",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "buzzer:2",
+      "esp:GND.1",
+      "black",
+      [
+        "h0"
+      ]
+    ]
+  ],
+  "dependencies": {}
+}
